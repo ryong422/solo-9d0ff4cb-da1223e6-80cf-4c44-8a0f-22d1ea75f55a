@@ -41,6 +41,45 @@ CREATE TABLE IF NOT EXISTS backups (
     created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
     completed_at   TEXT
 );
+
+-- One silence watch per job.  ``baseline_*`` is either the registration time or
+-- the commit time of the most recent log appended afterwards; the deadline is
+-- baseline + silence_seconds.  Epoch columns are used for comparisons so that
+-- deadlines do not depend on text timestamp formatting.
+CREATE TABLE IF NOT EXISTS silence_watches (
+    job_id          TEXT PRIMARY KEY,
+    silence_seconds INTEGER NOT NULL CHECK (silence_seconds > 0),
+    registered_at   TEXT    NOT NULL,
+    baseline_at     TEXT    NOT NULL,
+    deadline_at     TEXT    NOT NULL,
+    baseline_epoch  REAL    NOT NULL,
+    deadline_epoch  REAL    NOT NULL,
+    last_log_id     INTEGER,
+    updated_at      TEXT    NOT NULL
+);
+
+-- An alert is opened at most once per silence episode and is only closed by a
+-- subsequently committed log for the same job.  The partial unique index is a
+-- database-level guard against duplicate open alerts.
+CREATE TABLE IF NOT EXISTS job_alerts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id          TEXT    NOT NULL,
+    status          TEXT    NOT NULL CHECK (status IN ('open','closed')),
+    reason          TEXT    NOT NULL,
+    silence_seconds INTEGER NOT NULL,
+    baseline_at     TEXT    NOT NULL,
+    deadline_at     TEXT    NOT NULL,
+    opened_at       TEXT    NOT NULL,
+    closed_at       TEXT,
+    last_log_id     INTEGER,
+    closed_log_id   INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_job_alerts_one_open
+    ON job_alerts(job_id) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS ix_job_alerts_status_id
+    ON job_alerts(status, id);
+CREATE INDEX IF NOT EXISTS ix_job_alerts_job_id
+    ON job_alerts(job_id, id);
 """
 
 
